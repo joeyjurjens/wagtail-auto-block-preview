@@ -1,6 +1,6 @@
 [project]
 name = "wagtail-auto-block-preview"
-version = "0.1.0"
+version = "0.2.0"
 description = "Automatic preview values for Wagtail StreamField blocks"
 readme = "README.md"
 authors = [

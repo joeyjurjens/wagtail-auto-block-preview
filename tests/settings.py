@@ -10,6 +10,7 @@ INSTALLED_APPS = [
     "wagtail.images",
     "wagtail.search",
     "wagtail.documents",
+    "wagtail.embeds",
     "wagtail.contrib.table_block",
     "wagtail.admin",
     "wagtail",

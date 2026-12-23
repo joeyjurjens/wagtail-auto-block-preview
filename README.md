@@ -1,10 +1,6 @@
-# wagtail-auto-block-preview
+# Wagtail Auto Block Preview
 
-While wagtail supports previews out of the box: [https://docs.wagtail.org/en/stable/topics/streamfield.html#configuring-block-previews](https://docs.wagtail.org/en/stable/topics/streamfield.html#configuring-block-previews), it requires you to manually set preview values for each block.
-
-This can be quite some work and it's easy to forget updating the preview values if you change this block.
-
-The `wagtail-auto-block-preview` package tries to bring automatic preview values using Faker. This could save some time, but you can also make your previews consistent with this if you'd like.
+Wagtail shows an editor what a block looks like, if a developer gives every block a [preview value](https://docs.wagtail.org/en/stable/topics/streamfield.html#previewing-blocks). This package fills those in. A preview is the same every time: nothing in it is random.
 
 ## Installation
 
@@ -12,153 +8,205 @@ The `wagtail-auto-block-preview` package tries to bring automatic preview values
 pip install wagtail-auto-block-preview
 ```
 
-Add `"wagtail_auto_block_preview"` to `INSTALLED_APPS` — Wagtail only discovers a package's `wagtail_hooks.py` (where the built-in fakers are registered) for apps listed there.
+Add `"wagtail_auto_block_preview"` to `INSTALLED_APPS`.
 
 ## Usage
 
-Subclass this package's `StructBlock` instead of Wagtail's own (alias the import if you need both in the same file). Each field gets a preview value generated automatically, based on its block type:
+Use the `StructBlock`, `ListBlock` and `StreamBlock` of this package instead of Wagtail's:
 
 ```python
-from wagtail import blocks
+from wagtail.blocks import CharBlock, RichTextBlock
 from wagtail.images.blocks import ImageChooserBlock
-from wagtail_auto_block_preview import StructBlock, fake_image
+from wagtail_auto_block_preview import fake
+from wagtail_auto_block_preview.blocks import ListBlock, StructBlock
 
 
-class HeroBlock(StructBlock):
-    heading = blocks.CharBlock()
-    body = blocks.RichTextBlock()
-    image = ImageChooserBlock(preview_value=fake_image(ratio="16x9"))
+class PersonBlock(StructBlock):
+    name = CharBlock(preview_value=fake.name())
+    photo = ImageChooserBlock()
+
+
+class TeamBlock(StructBlock):
+    heading = CharBlock()
+    text = RichTextBlock()
+    people = ListBlock(PersonBlock())
 ```
 
-`heading`/`body` get a generated sentence/paragraph; `image` uses an explicit `preview_value` here since a chooser built for a specific aspect ratio shouldn't get a random image squashed into it (see "Choosers" below for the default chooser behaviour).
+That is a heading, a text and three people, each with a name and a picture. `PreviewMixin` gives another block class the same behaviour, and `PATCH_WAGTAIL` (see [Options](#options)) gives it to Wagtail's own.
 
-Per field, in order — the first one that applies wins:
+A block previews as the first of these that applies:
 
-1. An explicit `preview_value` on that field's own declaration.
-2. An explicit `default` on that field's own declaration — an intentional default already *is* a reasonable preview value.
-3. A registered faker for that field's block type.
-4. The field's own native `get_preview_value()` (Wagtail's own fallback).
+1. its `preview_value`
+2. its `default`
+3. the example of its [faker](#fakers)
+4. what the blocks in it show
 
-Opt out via `Meta` when a field's own faked value isn't right for a particular block, without having to give it an explicit `preview_value`/`default`:
+## Fakers
+
+A faker makes an example. Give one to a block whose own example does not fit:
+
+| Faker | Example |
+| --- | --- |
+| `fake.text()` | Some example text goes here |
+| `fake.heading()` | Heading here |
+| `fake.heading(words=5)`, `fake.text(words=5)` | A heading of five words |
+| `fake.paragraph(sentences=2)` | a few sentences |
+| `fake.rich_text(paragraphs=1, sentences=2)` | the same, as HTML |
+| `fake.name()`, `fake.email()`, `fake.url()` | John Doe, john.doe@example.com, https://example.com |
+| `fake.number(min=None, max=None)` | 1, or the lowest the block allows |
+| `fake.date()` | a date, time or datetime, whichever the block holds |
+| `fake.image(ratio=None, width=None, height=None, label="", colors=...)` | a drawn landscape |
+| `fake.one_of("Designer", "Developer")` | one of these |
+| `fake.existing_row()` | the first row of a chooser |
+| `fake.new_row(ProductFactory)` | a new row, rolled back again |
+
+Give `new_row` a class or a function of a module, not a `lambda`: the preview value of a block ends up in a migration, and Django can not write a `lambda` there.
+
+The items of a list each get the next example. A `max_length` is respected. `words` is an exact number: up to eight there are texts of that length, and a longer one is put together from them.
+
+### Your own
+
+Subclass `Faker`:
 
 ```python
-class HeroBlock(StructBlock):
-    heading = blocks.CharBlock()
-    body = blocks.RichTextBlock()
+from wagtail_auto_block_preview import Faker
 
-    class Meta:
-        fake = False  # disable entirely — falls back to Wagtail's own get_preview_value()
-        fake_exclude = ("body",)  # disable for just these fields
+
+class Stars(Faker):
+    def __call__(self, block=None):
+        return 4
 ```
 
-This package's `ListBlock` works the same way as `StructBlock` — subclass it instead of Wagtail's own to get a few fake items generated instead of the single default-valued one Wagtail's own `get_default()` produces. A `ListBlock`'s item type is singular and known, so each item is resolved the same way a `StructBlock` field is (item count: at least `min_num`, capped at `max_num`, 2 by default). `Meta.fake = False` disables generation the same way.
+### Replacing the defaults
 
-This package's `StreamBlock` needs one hint, because a stream is an open-ended, editor-chosen sequence: which types, in what order, how many. Name them and each one is filled by the same per-block resolution a `StructBlock` field gets:
+`fake` gets its fakers from a class. Subclass it to change one everywhere, or to add your own:
 
 ```python
-from wagtail_auto_block_preview import StreamBlock
+from wagtail_auto_block_preview.fakers import Fakers, Heading
 
 
-class ContentStreamBlock(StreamBlock):
-    heading = blocks.CharBlock()
-    rich_text = blocks.RichTextBlock()
+class ShopHeading(Heading):
+    samples = ("Free delivery this week", "New in our shop")
 
-    class Meta:
-        preview_blocks = ["heading", "rich_text", "rich_text"]
+
+class ShopFakers(Fakers):
+    heading = ShopHeading
+    stars = Stars
 ```
-
-Repetition is meaningful — two `rich_text` entries are two paragraphs. Because only the *names* are listed, a child block that gains a field, or one a project registers a faker for, is picked up without touching this list.
-
-`preview_blocks` also works as a constructor argument, which is the usual case when the stream's children come from a registry rather than a class body:
 
 ```python
-content = ContentStreamBlock(preview_blocks=["heading", "rich_text"])
+WAGTAIL_AUTO_BLOCK_PREVIEW = {"FAKERS": "shop.fakers.ShopFakers"}
 ```
 
-A name no child block matches is skipped rather than raising, so a stream whose types are contributed by a plugin can name one without depending on it. Without `preview_blocks` you get Wagtail's own behaviour — an empty stream. `Meta.fake = False` and an explicit `preview_value` behave as they do everywhere else.
+`fake.heading()` now uses your texts, `fake.stars()` exists, and a new `text` also changes every `CharBlock` without a preview value.
 
-### Choosers
+### Per block class
 
-A `ChooserBlock` (page, snippet, document, or a custom one) is faked by picking an existing row from the block's own `field.queryset` — the same `ModelChoiceField` Wagtail already builds for form validation — rather than creating one, since there's no generically safe way to fabricate a valid instance of an arbitrary model without knowing its required fields. If you subclass `ChooserBlock` and override `field` to filter its queryset, that's respected automatically. If no rows exist yet, the field falls back to `None`, same as an empty chooser.
-
-For `PageChooserBlock` and `DocumentChooserBlock`, the pick is narrowed to match what a content editor would actually be offered in the real chooser: the tree root is excluded, page type restrictions are applied, and any `construct_page_chooser_queryset`/`construct_document_chooser_queryset` hook a project has already registered runs too. Permission filtering isn't included — a faker has no request/user to filter by — but anything a project already restricts through those hooks is respected.
-
-A block built via `ChooserViewSet.get_block_class()` (as `DocumentChooserBlock` is, and as a project's own custom choosers typically are) works the same way, since it's just a `ChooserBlock` subclass with `target_model`/`widget` set — no special-casing needed. What it won't get automatically is a custom viewset's own `construct_<x>_chooser_queryset` hook, since that hook name lives on the admin view class, not on the block. Reuse `construct_chooser_queryset(queryset, hook_name)` in your own registered faker to replicate that:
-
-```python
-from wagtail_auto_block_preview import ValueFaker, construct_chooser_queryset
-
-
-def widget_faker(block):
-    queryset = construct_chooser_queryset(block.field.queryset, "construct_widget_chooser_queryset")
-    return queryset.order_by("?").first()
-
-
-@hooks.register("register_block_fakers")
-def register_widget_faker():
-    return [(WidgetChooserBlock, ValueFaker(widget_faker))]
-```
-
-To hand-pick a specific instance (e.g. always the same demo snippet, or one filtered by some field), register a more specific faker — see "Overriding and adding fakers" below.
-
-### Overriding and adding fakers
-
-Register a faker for a block type via the `register_block_fakers` hook, the same way Wagtail's own `wagtail_hooks.py` convention works:
+Register a faker for a block class and its subclasses:
 
 ```python
 from wagtail import hooks
-from wagtail_auto_block_preview import ValueFaker
-
-from myapp.blocks import RatingBlock
 
 
 @hooks.register("register_block_fakers")
-def register_my_fakers():
+def register_fakers():
     return [
-        (RatingBlock, ValueFaker(lambda block: 4)),
+        (RatingBlock, Stars()),
+        (HeadingBlock, fake.heading(words=3)),
     ]
 ```
 
-A faker registered for a base class also applies to any subclass that doesn't register its own, resolved by MRO — most-specific wins.
+## Leaving things out
 
-This also overrides a *built-in* faker: register your own for `CharBlock`, `SnippetChooserBlock`, or any other block type the built-in hook already covers, and yours wins — the built-in hook runs last by design.
-
-If a faker raises, that one field falls back to its own native preview value instead of taking down the whole block's preview — the failure is logged as a warning so it doesn't go unnoticed.
-
-### Fabricating real objects
-
-Some fields need a real, persisted, relational object — a chooser pointing at a snippet your code then calls `.get_absolute_url()` on, for example, where a bare stand-in object won't survive. `FabricatedFaker` runs its function inside a savepoint that's always rolled back afterwards, so nothing it creates is ever actually kept:
+A `preview_value` and a `default` may name only what matters, at any depth. The rest is filled in. A stream takes the names of its blocks, or `(name, value)` pairs:
 
 ```python
-from wagtail_auto_block_preview import FabricatedFaker
+class PageBlock(StructBlock):
+    ...
 
-from myapp.factories import ProductFactory
-
-
-@hooks.register("register_block_fakers")
-def register_product_faker():
-    return [(ProductChooserBlock, FabricatedFaker(lambda block: ProductFactory()))]
+    class Meta:
+        preview_value = {
+            "team": {"people": [{"name": "Kim"}, {}]},
+            "body": ["heading", ("quote", {"author": fake.name()})],
+        }
 ```
 
-For a one-off fabrication needed in exactly one place, use `fabricated()` directly on a field instead of registering a hook:
+An empty list stays empty. A name that does not exist is a `ValueError`.
+
+## Lists
+
+A list shows three items, each with the next example. Change that for one list with `preview_items`, or for all of them with the `LIST_ITEMS` option. `min_num` and `max_num` still apply.
 
 ```python
-highlighted_product = ProductChooserBlock(
-    preview_value=fabricated(lambda: ProductFactory()),
-)
+people = ListBlock(PersonBlock(), preview_items=6)
 ```
 
-Fabrication mutes Django's model lifecycle signals (`pre_save`, `post_save`, `pre_delete`, `post_delete`, `m2m_changed`) for its duration, so it never triggers real side effects like search indexing or emails. If a project's own receiver lives on a *different* signal and also needs muting during fabrication, extend the set via a hook:
+Use a `preview_value` when the items should differ. Each entry names only what is special about it:
 
 ```python
-@hooks.register("register_muted_signals")
-def mute_extra_signals():
-    return [my_app.signals.stock_changed]
+plans = ListBlock(PlanBlock(), preview_value=[{}, {"highlighted": True}, {}])
 ```
 
-### Placeholder images
+A stream shows nothing until you say which blocks, since any mix is possible: `StreamBlock(..., preview_value=["heading", "text", "text"])`.
 
-`fake_image(width=None, height=None, ratio=None, label=None)` returns a data-URI SVG placeholder — no database row, no static file, no `urls.py` wiring required.
+## Images
+
+`fake.image()` draws a landscape, so it reads as a picture. It works with the `{% image %}`, `{% srcset_image %}` and `{% picture %}` tags; every rendition is the same drawing.
+
+- `ratio`, `width` and `height` set its size: `fake.image(ratio="16x9")`.
+- `label` shows a text instead of the landscape: `fake.image(label="Logo")`.
+- `colors` are the backgrounds, as pairs a gradient runs between. Each item of a list uses the next pair: `fake.image(colors=(("#1e3a8a", "#0f172a"),))`.
+
+To change them everywhere, or draw something else, subclass `Image`, override `default_colors` or `get_content()`, and [replace the default](#replacing-the-defaults).
+
+## What a new block starts with
+
+`default` is what a block starts with, and what it previews with unless it has a `preview_value`. `preview_value` is only for the preview.
+
+Turn on `START_FROM_PREVIEW` to let a block without a `default` start with its `preview_value`, so what an editor adds looks like what the chooser showed. A block can choose for itself and the blocks in it, on `Meta` or as an argument:
+
+```python
+class PriceBlock(StructBlock):
+    amount = CharBlock(preview_value="19.95")
+
+    class Meta:
+        start_from_preview = False
+```
+
+- Only a `preview_value` or `preview_items` you gave is used, with or without a faker. The example of a block that has neither is not.
+- A list or a stream decides for the items an editor adds to it later, not the block around it.
+- A placeholder image and a row are left out, since they can not be saved.
+- It is only for a block an editor adds. A field that a saved page does not have yet stays empty, so no example text ends up on a site.
+- A list class that starts empty, such as a multiple chooser, still does.
+
+## Rows that are not there
+
+`render_in_sandbox(render)` returns what `render` returns and leaves nothing behind. The rows it created are rolled back, and no signal reaches a receiver, and `on_commit()` callbacks are dropped, so nothing is indexed or mailed:
+
+```python
+from wagtail_auto_block_preview import render_in_sandbox
+
+html = render_in_sandbox(lambda: render_order(OrderFactory()))
+```
+
+This holds for every signal, also your own, and only for the thread or task that renders. Only the default database is rolled back; saving to another one is a `SandboxError`. A file you save stays, so give an example no upload.
+
+## Options
+
+```python
+WAGTAIL_AUTO_BLOCK_PREVIEW = {
+    "PATCH_WAGTAIL": True,
+}
+```
+
+| Option | Default | |
+| --- | --- | --- |
+| `PATCH_WAGTAIL` | `False` | Give Wagtail's own blocks the behaviour, so nothing needs another import. |
+| `FILL_OPTIONAL` | `True` | Give a field with `required=False` an example too. |
+| `LIST_ITEMS` | `3` | How many items a list shows. |
+| `START_FROM_PREVIEW` | `False` | Let a new block start with its preview value. See [What a new block starts with](#what-a-new-block-starts-with). |
+| `APPLIES_TO` | `None` | Path to a function that takes a block and returns whether to handle it. |
+| `FAKERS` | `Fakers` | Path to the class behind `fake`. See [Replacing the defaults](#replacing-the-defaults). |
 
 ## Development
 

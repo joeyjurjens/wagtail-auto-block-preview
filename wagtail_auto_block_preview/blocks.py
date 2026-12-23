@@ -1,21 +1,15 @@
-from wagtail.blocks import ListBlock as WagtailListBlock
-from wagtail.blocks import StreamBlock as WagtailStreamBlock
-from wagtail.blocks import StructBlock as WagtailStructBlock
+from wagtail import blocks
 
-from .mixins import (
-    ListBlockPreviewMixin,
-    StreamBlockPreviewMixin,
-    StructBlockPreviewMixin,
-)
+from .mixins import PreviewMixin
 
 
-class StructBlock(StructBlockPreviewMixin, WagtailStructBlock):
+class StructBlock(PreviewMixin, blocks.StructBlock):
     pass
 
 
-class ListBlock(ListBlockPreviewMixin, WagtailListBlock):
+class ListBlock(PreviewMixin, blocks.ListBlock):
     pass
 
 
-class StreamBlock(StreamBlockPreviewMixin, WagtailStreamBlock):
+class StreamBlock(PreviewMixin, blocks.StreamBlock):
     pass

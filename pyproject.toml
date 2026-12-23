@@ -1,7 +1,7 @@
 [project]
 name = "wagtail-auto-block-preview"
 version = "0.2.0"
-description = "Automatic preview values for Wagtail StreamField blocks"
+description = "Automatic, consistent preview values for Wagtail StreamField blocks"
 readme = "README.md"
 authors = [
     { name = "Joey Jurjens", email = "joeyjurjens@gmail.com" }
@@ -10,7 +10,6 @@ requires-python = ">=3.10"
 license = "MIT"
 dependencies = [
     "wagtail>=7.0",
-    "faker>=30.0",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",

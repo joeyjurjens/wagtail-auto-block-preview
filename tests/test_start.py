@@ -4,10 +4,10 @@ from wagtail.blocks import StreamBlock as WagtailStreamBlock
 from wagtail.blocks import StructBlock as WagtailStructBlock
 from wagtail.blocks.list_block import ListBlockAdapter
 from wagtail.blocks.stream_block import StreamBlockAdapter
-from wagtail.images.blocks import ImageChooserBlock
+from wagtail.images.blocks import ImageBlock, ImageChooserBlock
 from wagtail_auto_block_preview import fake
 from wagtail_auto_block_preview.blocks import ListBlock, StreamBlock, StructBlock
-from wagtail_auto_block_preview.values import get_start
+from wagtail_auto_block_preview.values import get_start, previews
 
 import pytest
 
@@ -49,6 +49,50 @@ def test_what_is_generated_or_can_not_be_saved_is_left_out(start_from_preview):
 
     assert card["text"] is None
     assert card["image"] is None
+
+
+def example_image():
+    return fake.image()()
+
+
+class Photo(StructBlock):
+    label = CharBlock()
+    chooser = ImageChooserBlock()
+    image = ImageBlock()
+
+
+PHOTO = {
+    "label": "Label",
+    "chooser": example_image(),
+    "image": {"image": example_image(), "decorative": True, "alt_text": ""},
+}
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        ImageChooserBlock(preview_value=example_image()),
+        ImageChooserBlock(preview_value=example_image),
+        ImageBlock(preview_value=example_image()),
+        ImageBlock(preview_value=PHOTO["image"]),
+        Photo(preview_value=PHOTO),
+        Photo(preview_value=lambda: Photo().normalize(PHOTO)),
+        ListBlock(Photo(), preview_value=[PHOTO]),
+        ListBlock(Photo(), preview_value=lambda: ListBlock(Photo()).normalize([PHOTO])),
+        StreamBlock([("photo", Photo())], preview_value=[("photo", PHOTO)]),
+        StreamBlock(
+            [("photo", Photo())],
+            preview_value=lambda: previews.complete(
+                StreamBlock([("photo", Photo())]), [("photo", PHOTO)]
+            ),
+        ),
+    ],
+)
+def test_a_placeholder_never_reaches_the_editor(block, start_from_preview):
+    state = StreamBlockAdapter().js_args(WagtailStreamBlock([("child", block)]))[2]["child"]
+
+    assert "data:image" not in repr(state)
+    assert "Label" in repr(state) or isinstance(block, (ImageChooserBlock, ImageBlock))
 
 
 def test_a_block_chooses_for_itself(start_from_preview):

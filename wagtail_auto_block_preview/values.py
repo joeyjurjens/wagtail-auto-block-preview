@@ -29,7 +29,7 @@ from wagtail.blocks.list_block import ListValue
 
 from .conf import options
 from .fakers import Faker, list_item
-from .fakers.images import is_image_block
+from .fakers.images import PlaceholderImage, is_image_block
 from .registry import registry
 
 logger = logging.getLogger(__name__)
@@ -160,8 +160,22 @@ class StartCompleter(Completer):
     def fill(self, block: Block, value: Any) -> Any:
         if isinstance(value, Faker) and not value.storable:
             return block.get_default()
+        value = evaluate(value, block)
+        image = value.get("image") if is_image_block(block) and isinstance(value, dict) else value
+        if isinstance(image, PlaceholderImage):
+            return block.get_default()
         with choice_of(block):
-            return super().fill(block, value)
+            return super().fill(block, self.take_apart(value))
+
+    def take_apart(self, value: Any) -> Any:
+        """A complete value as a partial one, so that what is in it is looked at too."""
+        if isinstance(value, StructValue):
+            return dict(value)
+        if isinstance(value, ListValue):
+            return list(value)
+        if isinstance(value, StreamValue) and len(value):
+            return [(child.block_type, child.value) for child in value]
+        return value
 
 
 defaults = Completer(lambda block: block.get_default())
